@@ -3,18 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gudang Resi – Warehouse Management</title>
+  <title>Gudang SYR – Warehouse Management</title>
   <link rel="stylesheet" href="assets/style.css">
+  <style id="pageStyle"></style>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="assets/barcode.js" defer></script>
   <script src="assets/app.js" defer></script>
 </head>
 <body>
+<div id="app">
   <header class="topbar">
-    <h1>📦 Gudang Resi</h1>
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="scan">Scan Resi</button>
-      <button class="tab" data-tab="resi">Daftar Resi</button>
-      <button class="tab" data-tab="stok">Stok Barang</button>
+    <h1>📦 Gudang SYR</h1>
+    <nav class="tabs">
+      <button class="tab active" data-tab="scan">Scan</button>
+      <button class="tab" data-tab="trx">Transaksi</button>
+      <button class="tab" data-tab="produk">Produk &amp; Stok</button>
+      <button class="tab" data-tab="riwayat">Riwayat Stok</button>
+      <button class="tab" data-tab="laporan">Laporan</button>
       <button class="tab" data-tab="data">Data</button>
     </nav>
   </header>
@@ -22,110 +27,204 @@
   <main>
     <!-- ================= SCAN ================= -->
     <section id="tab-scan" class="panel active">
-      <div class="mode-switch">
-        <label><input type="radio" name="mode" value="keluar" checked> <b>1. Catat Barang Keluar</b><small>Scan resi saat paket dikemas → stok berkurang</small></label>
-        <label><input type="radio" name="mode" value="kirim"> <b>2. Verifikasi Serah Kurir</b><small>Scan ulang sebelum diserahkan → cek batal/tidak</small></label>
+      <div class="platform-toggle" id="platformToggle">
+        <button data-platform="TIKTOK" class="pf tiktok">TikTok</button>
+        <button data-platform="SHOPEE" class="pf shopee">Shopee</button>
       </div>
 
-      <div class="card">
+      <div class="mode-switch">
+        <button data-mode="keluar" class="mode active">📦 Scan Keluar</button>
+        <button data-mode="retur" class="mode">↩ Scan Retur</button>
+      </div>
+
+      <div class="lowstock" id="lowStockScan" hidden></div>
+
+      <div class="card scan-card" id="scanCard">
         <form id="scanForm" autocomplete="off">
-          <label for="resiInput">Nomor Resi</label>
+          <label for="scanInput" id="scanLabel">Scan barcode</label>
           <div class="row">
-            <input id="resiInput" placeholder="Scan / ketik nomor resi lalu Enter" autofocus>
+            <input id="scanInput" placeholder="Scan / ketik lalu Enter" autofocus>
             <button type="button" id="camBtn" class="btn secondary">📷 Kamera</button>
           </div>
-          <div id="itemFields">
-            <div class="row">
-              <div class="grow">
-                <label for="productSelect">Barang</label>
-                <select id="productSelect"></select>
-              </div>
-              <div>
-                <label for="qtyInput">Jumlah</label>
-                <input id="qtyInput" type="number" min="1" value="1" class="qty">
-              </div>
-            </div>
-            <label for="noteInput">Catatan (opsional: marketplace / nama pembeli)</label>
-            <input id="noteInput" placeholder="mis. Shopee - Budi">
-          </div>
-          <button type="submit" class="btn primary block" id="submitBtn">Simpan</button>
+          <p class="muted" id="scanHint"></p>
         </form>
         <div id="reader" hidden></div>
       </div>
 
       <div id="alertBox" class="alert" hidden></div>
 
+      <!-- Mode keluar -->
+      <div id="keluarPanel">
+        <div class="card pkg-card">
+          <div class="pkg-head">
+            <h3 id="pkgTitle">Paket aktif</h3>
+            <span id="pkgStep" class="step"></span>
+          </div>
+          <div id="pkgItems"></div>
+          <div class="row wrap">
+            <button class="btn secondary" id="undoItemBtn">↶ Hapus item terakhir</button>
+            <button class="btn danger" id="clearPkgBtn">✖ Batalkan paket aktif</button>
+          </div>
+        </div>
+        <details class="card" id="tapPanel">
+          <summary><b>Barcode tidak bisa di-scan? Tap produk di sini</b></summary>
+          <div id="tapGrid" class="tap-grid"></div>
+        </details>
+      </div>
+
+      <!-- Mode retur -->
+      <div id="returPanel" hidden></div>
+
+      <h3>Hari ini</h3>
       <div class="stats" id="todayStats"></div>
 
-      <h3>Scan terakhir</h3>
+      <h3>Transaksi terakhir</h3>
       <div id="recentList" class="recent"></div>
     </section>
 
-    <!-- ================= DAFTAR RESI ================= -->
-    <section id="tab-resi" class="panel">
+    <!-- ================= TRANSAKSI ================= -->
+    <section id="tab-trx" class="panel">
       <div class="filters">
-        <input id="fSearch" placeholder="Cari resi / catatan">
-        <input id="fFrom" type="date">
-        <input id="fTo" type="date">
-        <select id="fStatus">
+        <input id="tSearch" placeholder="Cari resi / SKU">
+        <select id="tPlatform" class="pf-filter"></select>
+        <select id="tStatus">
           <option value="">Semua status</option>
-          <option value="DIKEMAS">Dikemas</option>
-          <option value="DIKIRIM">Dikirim</option>
+          <option value="KELUAR">Keluar</option>
           <option value="BATAL">Batal</option>
+          <option value="RETUR">Retur</option>
         </select>
-        <button class="btn secondary" id="exportCsv">⬇ Export CSV</button>
+        <input id="tFrom" type="date" title="Dari tanggal">
+        <input id="tTo" type="date" title="Sampai tanggal">
+        <button class="btn secondary" id="trxCsv">⬇ CSV Transaksi</button>
       </div>
-      <div class="stats" id="resiStats"></div>
-      <h3>Stok tersedia (setelah dikurangi barang keluar)</h3>
-      <div class="stats" id="resiStock"></div>
+      <div class="stats" id="trxStats"></div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Tanggal</th><th>No. Resi</th><th>Barang</th><th>Qty</th><th>Stok Tersedia</th><th>Status</th><th>Catatan</th><th>Aksi</th></tr></thead>
-          <tbody id="resiTable"></tbody>
+          <thead><tr><th>Tanggal</th><th>No. Resi</th><th>Platform</th><th>Isi Paket</th><th>Qty</th><th>Status</th><th>Aksi</th></tr></thead>
+          <tbody id="trxTable"></tbody>
         </table>
       </div>
-      <details class="card">
-        <summary><b>Tandai banyak resi BATAL sekaligus</b></summary>
-        <p class="muted">Tempel daftar resi yang dibatalkan dari marketplace (satu per baris). Stok akan dikembalikan.</p>
-        <textarea id="bulkCancel" rows="5" placeholder="JX123...&#10;SPX456..."></textarea>
-        <button class="btn danger" id="bulkCancelBtn">Tandai Batal</button>
-      </details>
+      <div class="row between">
+        <h3>Retur</h3>
+        <button class="btn secondary" id="returCsv">⬇ CSV Retur</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tgl Retur</th><th>No. Resi</th><th>Platform</th><th>Isi</th><th>Kondisi</th><th>Verifikasi</th><th>Catatan</th></tr></thead>
+          <tbody id="returTable"></tbody>
+        </table>
+      </div>
     </section>
 
-    <!-- ================= STOK ================= -->
-    <section id="tab-stok" class="panel">
-      <div class="card">
-        <h3>Tambah / Restock Barang</h3>
-        <form id="productForm" class="row wrap">
-          <input id="pSku" placeholder="Kode/SKU" required>
-          <input id="pName" placeholder="Nama barang" required class="grow">
-          <input id="pQty" type="number" min="0" placeholder="Jumlah masuk" required class="qty">
-          <button class="btn primary">Simpan</button>
-        </form>
-        <p class="muted">Jika SKU sudah ada, jumlah akan <b>ditambahkan</b> sebagai barang masuk.</p>
+    <!-- ================= PRODUK ================= -->
+    <section id="tab-produk" class="panel">
+      <div class="lowstock" id="lowStockProd" hidden></div>
+      <div class="row wrap between">
+        <h3>Master Produk</h3>
+        <div class="row wrap">
+          <button class="btn primary" id="addProductBtn">+ Tambah produk</button>
+          <button class="btn secondary" id="printAllBtn">🏷 Cetak label</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>SKU</th><th>Nama</th><th>Total Masuk</th><th>Keluar</th><th>Batal (kembali)</th><th>Stok Tersedia</th><th></th></tr></thead>
-          <tbody id="stockTable"></tbody>
+          <thead><tr><th>SKU</th><th>Nama Tas</th><th>Warna</th><th>Stok</th><th>Min</th><th>Aksi</th></tr></thead>
+          <tbody id="productTable"></tbody>
         </table>
       </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="row between"><h3>Kode Model</h3><button class="btn secondary sm" data-act="add-code" data-kind="models">+ Kode model</button></div>
+          <div id="modelList" class="codes"></div>
+        </div>
+        <div class="card">
+          <div class="row between"><h3>Kode Warna</h3><button class="btn secondary sm" data-act="add-code" data-kind="colors">+ Kode warna</button></div>
+          <div id="colorList" class="codes"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= RIWAYAT ================= -->
+    <section id="tab-riwayat" class="panel">
+      <div class="filters">
+        <select id="hSku"></select>
+        <select id="hType"></select>
+        <select id="hPlatform" class="pf-filter"></select>
+        <input id="hFrom" type="date" title="Dari tanggal">
+        <input id="hTo" type="date" title="Sampai tanggal">
+        <button class="btn secondary" id="histCsv">⬇ Export CSV</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tanggal</th><th>SKU</th><th>Jenis</th><th>Jumlah</th><th>Stok setelah</th><th>Platform</th><th>Resi</th><th>Catatan</th></tr></thead>
+          <tbody id="histTable"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= LAPORAN ================= -->
+    <section id="tab-laporan" class="panel">
+      <div class="filters">
+        <select id="rPeriod">
+          <option value="day">Harian</option>
+          <option value="month">Bulanan</option>
+        </select>
+        <input id="rDay" type="date">
+        <input id="rMonth" type="month" hidden>
+        <button class="btn secondary" id="reportCsv">⬇ Export CSV</button>
+      </div>
+      <h3 id="reportTitle"></h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Ringkasan</th><th class="th-tiktok">TikTok</th><th class="th-shopee">Shopee</th><th>Gabungan</th></tr></thead>
+          <tbody id="reportSummary"></tbody>
+        </table>
+      </div>
+      <h3>Per SKU</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>SKU</th><th>Nama</th><th>Keluar TikTok</th><th>Keluar Shopee</th><th>Total Keluar</th><th>Batal</th><th>Retur Bagus</th><th>Retur Rusak</th><th>Stok Akhir</th></tr></thead>
+          <tbody id="reportSku"></tbody>
+        </table>
+      </div>
+      <p class="muted">Paket/produk keluar = transaksi yang di-scan pada periode ini dan tidak dibatalkan. Batal dihitung dari tanggal pembatalan, retur dari tanggal retur. Stok akhir = stok pada akhir periode.</p>
     </section>
 
     <!-- ================= DATA ================= -->
     <section id="tab-data" class="panel">
       <div class="card">
-        <h3>Backup & Restore</h3>
+        <h3>Backup &amp; Restore</h3>
         <p class="muted">Data tersimpan di browser perangkat ini. Lakukan backup berkala.</p>
         <div class="row wrap">
           <button class="btn primary" id="backupBtn">⬇ Download Backup (JSON)</button>
           <label class="btn secondary">⬆ Restore Backup<input type="file" id="restoreFile" accept=".json" hidden></label>
-          <button class="btn danger" id="resetBtn">Hapus Semua Data</button>
+          <button class="btn danger" id="resetBtn">Reset ke data awal</button>
         </div>
+        <p id="oldDataBox" class="muted" hidden>Ada data dari versi lama aplikasi di browser ini (tidak dipakai lagi).
+          <button class="btn secondary sm" id="oldDataBtn">⬇ Unduh data lama</button></p>
+      </div>
+      <div class="card">
+        <h3>Aturan tebak platform dari resi</h3>
+        <p class="muted">Satu aturan per baris: <code>AWALAN=PLATFORM</code> (TIKTOK atau SHOPEE). Contoh <code>SPX=SHOPEE</code>.
+          Resi yang tidak cocok aturan mana pun tidak ditebak. Catatan: kurir yang sama (mis. J&amp;T) bisa dipakai di kedua platform.</p>
+        <textarea id="rulesInput" rows="6"></textarea>
+        <button class="btn primary" id="saveRulesBtn">Simpan aturan</button>
+      </div>
+      <div class="card">
+        <h3>Ukuran label barcode (printer thermal)</h3>
+        <div class="row wrap">
+          <div><label for="labelW">Lebar (mm)</label><input id="labelW" type="number" min="20" max="120" class="qty"></div>
+          <div><label for="labelH">Tinggi (mm)</label><input id="labelH" type="number" min="15" max="100" class="qty"></div>
+          <button class="btn primary" id="saveLabelBtn">Simpan</button>
+        </div>
+        <p class="muted">Saat mencetak, pilih printer label, ukuran kertas sesuai stiker, margin "None", dan skala 100%.</p>
       </div>
     </section>
   </main>
+</div>
 
-  <div id="toast" class="toast" hidden></div>
+<dialog id="modal"><form method="dialog" id="modalForm"></form></dialog>
+<div id="printArea"></div>
+<div id="toast" class="toast" hidden></div>
 </body>
 </html>

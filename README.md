@@ -1,43 +1,53 @@
-# 📦 Gudang Resi – Warehouse Management Sederhana
+# 📦 Gudang SYR – Warehouse Management
 
-Aplikasi web untuk mengurus paket jualan online: **scan resi** untuk mencatat barang keluar, memantau **status pesanan**, **mendeteksi pesanan batal sebelum dikirim**, dan langsung melihat **stok tersedia**.
+Aplikasi web untuk mengurus stok tas dan paket jualan online **TikTok & Shopee**: scan barang keluar, scan retur, master produk & stok, riwayat stok, cetak label barcode, dan laporan.
 
-Tanpa server & tanpa instalasi — cukup buka `index.html` di browser. Data tersimpan di browser (localStorage) perangkat tersebut.
+Tanpa server & tanpa instalasi — buka `index.html` (atau lewat GitHub Pages: `https://farreljonsen.github.io/Testing-/`). Data tersimpan di browser perangkat yang dipakai (localStorage).
+
+## Struktur file
+
+| File | Isi |
+|---|---|
+| `index.html` | Tampilan: tab Scan, Transaksi, Produk & Stok, Riwayat Stok, Laporan, Data |
+| `assets/app.js` | Semua logika: data, scan keluar/retur, stok, laporan, modal, kamera |
+| `assets/barcode.js` | Generator barcode Code 128 (SVG) untuk label |
+| `assets/style.css` | Gaya tampilan + tata letak cetak label |
+
+Library eksternal satu-satunya: `html5-qrcode` (untuk scan lewat kamera, butuh internet).
+
+## Model data (localStorage `wms-syr-v2`)
+
+- `products` – SKU, model, warna, nama, stok minimum
+- `ledger` – riwayat stok; **stok = jumlah semua entri ledger** per SKU
+  (jenis: Tambah stok, Koreksi, Keluar, Batal, Retur bagus, Retur rusak)
+- `orders` – transaksi keluar per resi: platform, isi, status `Keluar` / `Batal` / `Retur`
+- `returns` – retur: kondisi Bagus/Rusak, terverifikasi atau tidak
+- `models`, `colors` – kode model & warna; `rules` – aturan tebak platform; `label` – ukuran label
 
 ## Alur kerja
 
-1. **Stok Barang** → tambahkan barang (SKU, nama, jumlah masuk). Restock dengan SKU yang sama.
-2. **Scan Resi → Mode 1 "Catat Barang Keluar"** → saat paket dikemas, pilih barang & jumlah lalu scan resi.
-   Stok langsung berkurang, status = **Dikemas**. Resi ganda otomatis ditolak.
-3. Jika pembeli membatalkan → di **Daftar Resi** klik **Batal** (atau tempel banyak resi sekaligus).
-   Stok dikembalikan otomatis.
-4. **Scan Resi → Mode 2 "Verifikasi Serah Kurir"** → scan ulang setiap paket sebelum diserahkan ke kurir.
-   - Resi aktif → status jadi **Dikirim** ✅
-   - Resi **batal** → peringatan merah besar + bunyi alarm ⛔ "JANGAN DISERAHKAN KE KURIR"
-   - Resi belum tercatat / sudah dikirim → peringatan kuning ⚠
-5. **Daftar Resi** → daftar nomor resi dengan tanggal, barang, qty, status, dan **stok tersedia** saat ini.
-   Filter tanggal/status, cari, dan **Export CSV** (bisa dibuka di Excel).
+### Scan keluar
+1. Pilih platform **TikTok / Shopee** (tombol besar di atas).
+2. Scan barcode tas (`SYR-…`) → masuk **paket aktif**. Scan lagi untuk tas lain / SKU sama (qty bertambah).
+   Tidak bisa scan? Buka *"Tap produk di sini"*.
+3. Scan **resi** → konfirmasi **"Sudah dicek tidak batal?"** → tersimpan, stok berkurang.
+   - Resi saat paket kosong → ditolak. Resi yang sudah pernah keluar → peringatan **scan ganda**.
+   - Resi terlihat milik platform lain → peringatan & pilih platform.
+4. Pesanan batal → **Tandai batal** (di Scan atau Transaksi) → stok kembali.
 
-## Cara scan
+### Scan retur
+Mode **Scan Retur** → scan resi → tampil platform, isi, tanggal kirim → pilih **Bagus** (masuk stok) atau **Rusak** (tidak masuk stok).
+Resi tidak ditemukan → input manual, ditandai **tidak terverifikasi**. Satu resi hanya bisa diretur sekali.
 
-- **Scanner barcode USB/Bluetooth**: klik kolom *Nomor Resi*, lalu scan — scanner otomatis menekan Enter.
-- **Kamera HP/laptop**: tombol **📷 Kamera** (butuh internet untuk memuat library & halaman dibuka lewat `https://` atau `localhost`).
-- Ketik manual lalu Enter juga bisa.
+### Produk & stok
+Tambah/edit/hapus produk (SKU otomatis dari model + warna), **Tambah stok** (produksi) dan **Koreksi stok** (opname) dengan catatan wajib,
+batas stok minimum per produk, dan **cetak label** barcode Code 128 untuk printer thermal (ukuran default 50×30 mm, bisa diubah).
 
-## Menjalankan
+### Laporan
+Harian / bulanan, kolom TikTok – Shopee – Gabungan: paket & pcs keluar, batal, retur bagus/rusak, serta per SKU + stok akhir. Export CSV.
 
-- Langsung: buka `index.html`.
-- Untuk kamera di HP, host via HTTPS, mis. **GitHub Pages** (Settings → Pages → deploy dari branch), atau lokal:
-  `python3 -m http.server 8000` lalu buka `http://localhost:8000`.
+## Aturan tebak platform (default, bisa diubah di tab Data)
+`SPX=SHOPEE`, `JX/JP/JT/TT=TIKTOK`. Kurir yang sama bisa dipakai di dua platform, jadi ini hanya peringatan.
 
 ## Backup
-
-Tab **Data** → *Download Backup (JSON)* dan *Restore*. Karena data ada di browser, lakukan backup berkala
-dan gunakan perangkat/browser yang sama untuk operasional sehari-hari.
-
-## Rumus stok
-
-```
-Stok tersedia = Total barang masuk − Barang keluar (resi berstatus Dikemas + Dikirim)
-```
-Resi berstatus **Batal** tidak mengurangi stok.
+Tab **Data** → *Download Backup (JSON)* / *Restore*. Lakukan berkala.
