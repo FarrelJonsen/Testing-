@@ -241,14 +241,23 @@
     handleScan(code);
   });
   let busy = false;
+  // Toleran terhadap output scanner: "syr_sel_brn", "SYR SEL BRN", "SYR/SEL/BRN" → "SYR-SEL-BRN"
+  const alnum = (s) => s.replace(/[^A-Z0-9]/g, '');
+  const looksLikeSku = (code) => alnum(code).startsWith('SYR') && !/^SYR\d{6,}$/.test(alnum(code));
+  function resolveSku(code) {
+    if (product(code)) return code;
+    const a = alnum(code);
+    const p = db.products.find((x) => alnum(x.sku) === a);
+    return p ? p.sku : code.replace(/[^A-Z0-9]+/g, '-');
+  }
   async function handleScan(code) {
     if (!code || modalOpen || busy) return;
     busy = true;
     try {
       if (ui.mode === 'keluar') {
-        if (code.startsWith(SKU_PREFIX)) addToPkg(code);
+        if (looksLikeSku(code)) addToPkg(resolveSku(code));
         else await closePkg(code);
-      } else if (code.startsWith(SKU_PREFIX)) {
+      } else if (looksLikeSku(code)) {
         showAlert('warn', 'Mode <b>Retur</b>: scan <b>nomor resi</b>, bukan barcode tas.');
       } else {
         startRetur(code);
@@ -635,24 +644,32 @@
   // =====================================================================
   // Kamera
   // =====================================================================
-  let scanner = null;
+  const cam = window.BarcodeCam;
+  async function stopCam() {
+    if (cam) await cam.stop();
+    $('#reader').hidden = true; $('#camTools').hidden = true; $('#camBtn').textContent = '📷 Kamera';
+  }
   $('#camBtn').addEventListener('click', async () => {
-    const reader = $('#reader');
-    const stop = async () => { if (scanner) await scanner.stop().catch(() => {}); scanner = null; reader.hidden = true; $('#camBtn').textContent = '📷 Kamera'; };
-    if (scanner) return stop();
-    if (!window.Html5Qrcode) return toast('Library kamera gagal dimuat (cek koneksi internet).');
-    reader.hidden = false; $('#camBtn').textContent = '✖ Tutup';
-    scanner = new Html5Qrcode('reader');
+    if (!cam) return toast('Modul kamera gagal dimuat.');
+    if (cam.isRunning()) return stopCam();
+    $('#reader').hidden = false; $('#camBtn').textContent = '✖ Tutup';
     let last = '', lastAt = 0;
     try {
-      await scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 300, height: 140 } }, (text) => {
+      const info = await cam.start($('#reader'), (text) => {
         const now = Date.now();
         if (modalOpen || busy || (text === last && now - lastAt < 2500)) return;
         last = text; lastAt = now;
         handleScan(norm(text));
       });
-    } catch (err) { toast('Kamera tidak bisa dibuka: ' + err); await stop(); }
+      $('#camTools').hidden = false;
+      $('#torchBtn').hidden = !info.torch; $('#zoomBtn').hidden = !info.zoom;
+      $('#camInfo').textContent = `Arahkan barcode ke dalam kotak, jarak ±10–20 cm. Pembaca: ${info.engine}.`;
+    } catch (err) {
+      toast('Kamera tidak bisa dibuka: ' + (err && err.message ? err.message : err)); await stopCam();
+    }
   });
+  $('#torchBtn').addEventListener('click', async () => { const on = await cam.toggleTorch(); $('#torchBtn').textContent = on ? '🔦 Senter: ON' : '🔦 Senter'; });
+  $('#zoomBtn').addEventListener('click', async () => { const z = await cam.toggleZoom(); $('#zoomBtn').textContent = z > 1 ? `🔍 Zoom ${z}×` : '🔍 Zoom'; });
 
   // =====================================================================
   // Filter (Transaksi & Riwayat)

@@ -6,7 +6,8 @@
   <title>Gudang SYR – Warehouse Management</title>
   <link rel="stylesheet" href="assets/style.css">
   <style id="pageStyle"></style>
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js" defer></script>
+  <script src="assets/camera.js" defer></script>
   <script src="assets/barcode.js" defer></script>
   <script src="assets/app.js" defer></script>
 </head>
@@ -49,6 +50,11 @@
           <p class="muted" id="scanHint"></p>
         </form>
         <div id="reader" hidden></div>
+        <div id="camTools" class="row wrap cam-tools" hidden>
+          <button type="button" class="btn secondary sm" id="torchBtn" hidden>🔦 Senter</button>
+          <button type="button" class="btn secondary sm" id="zoomBtn" hidden>🔍 Zoom</button>
+          <span class="muted" id="camInfo"></span>
+        </div>
       </div>
 
       <div id="alertBox" class="alert" hidden></div>

@@ -11,9 +11,16 @@ Tanpa server & tanpa instalasi — buka `index.html` (atau lewat GitHub Pages: `
 | `index.html` | Tampilan: tab Scan, Transaksi, Produk & Stok, Riwayat Stok, Laporan, Data |
 | `assets/app.js` | Semua logika: data, scan keluar/retur, stok, laporan, modal, kamera |
 | `assets/barcode.js` | Generator barcode Code 128 (SVG) untuk label |
+| `assets/camera.js` | Pemindai kamera (resolusi penuh; detektor bawaan HP atau ZXing) |
+| `labels/SYRA_barcode_100x150_besar.pdf` | Lembar label 13 SKU, barcode besar (5 label per halaman 100×150 mm) |
 | `assets/style.css` | Gaya tampilan + tata letak cetak label |
 
-Library eksternal satu-satunya: `html5-qrcode` (untuk scan lewat kamera, butuh internet).
+Library eksternal satu-satunya: `@zxing/library` (cadangan pembaca barcode kamera, butuh internet).
+
+## Tips scan
+- **Scanner USB/Bluetooth** paling andal. Output seperti `syr_sel_brn` atau `SYR SEL BRN` otomatis dikenali.
+- **Kamera**: harus lewat `https://` (GitHub Pages). Jarak ±10–20 cm, barcode di dalam kotak hijau, garis merah melintang barcode.
+  Pakai tombol **Senter**/**Zoom** jika tersedia. Barcode besar (`labels/…_besar.pdf`) lebih mudah dibaca kamera.
 
 ## Model data (localStorage `wms-syr-v2`)
 
