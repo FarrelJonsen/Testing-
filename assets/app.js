@@ -63,7 +63,7 @@
   if (!db.label) db.label = { w: 50, h: 30 };
   const save = () => writeJson(KEY, db);
 
-  const ui = Object.assign({ platform: 'SHOPEE', mode: 'keluar' }, readJson(UI_KEY) || {});
+  const ui = Object.assign({ platform: 'SHOPEE', mode: 'keluar', sound: true, volume: 0.6 }, readJson(UI_KEY) || {});
   const saveUi = () => writeJson(UI_KEY, ui);
 
   // Paket aktif: { items:[{sku,qty}], stack:[sku,...] }
@@ -120,27 +120,78 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2500);
   }
 
-  let audioCtx;
+  // ---------- Suara konfirmasi ----------
+  // HP/tablet memblokir audio sampai ada sentuhan pengguna. AudioContext dibuat & "dibuka" pada sentuhan
+  // pertama, sehingga bunyi tetap keluar walau scan berasal dari kamera (bukan sentuhan).
+  let audioCtx = null;
+  function getAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return audioCtx;
+  }
+  function unlockAudio() {
+    const ac = getAudio(); if (!ac) return;
+    // putar buffer hening 1 sampel (trik wajib untuk iOS Safari)
+    try { const src = ac.createBufferSource(); src.buffer = ac.createBuffer(1, 1, 22050); src.connect(ac.destination); src.start(0); } catch (_) { /* abaikan */ }
+  }
+  ['pointerdown', 'touchstart', 'keydown'].forEach((ev) => document.addEventListener(ev, unlockAudio, { capture: true, passive: true }));
+
+  // Pola nada: [frekuensi Hz, mulai (dtk), durasi (dtk)]
+  const SOUNDS = {
+    ok: { wave: 'square', notes: [[1760, 0, 0.09], [2350, 0.1, 0.12]], vib: 60 },               // scan tas masuk paket: "bip-bip"
+    save: { wave: 'square', notes: [[1320, 0, 0.1], [1760, 0.11, 0.1], [2640, 0.22, 0.22]], vib: [80, 60, 150] }, // tersimpan
+    warn: { wave: 'triangle', notes: [[700, 0, 0.18], [700, 0.25, 0.18]], vib: [150, 80, 150] },
+    danger: { wave: 'sawtooth', notes: [[220, 0, 0.3], [220, 0.4, 0.3], [220, 0.8, 0.3]], vib: [300, 100, 300, 100, 300] },
+  };
   function beep(kind) {
+    if (navigator.vibrate && SOUNDS[kind]) { try { navigator.vibrate(SOUNDS[kind].vib); } catch (_) { /* abaikan */ } }
+    if (ui.sound === false) return;
+    const ac = getAudio(); const s = SOUNDS[kind]; if (!ac || !s) return;
     try {
-      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      const play = (freq, start, dur, type) => {
-        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-        o.frequency.value = freq; o.type = type; g.gain.value = 0.15;
-        o.connect(g); g.connect(audioCtx.destination);
-        o.start(audioCtx.currentTime + start); o.stop(audioCtx.currentTime + start + dur);
-      };
-      if (kind === 'ok') play(1200, 0, 0.1, 'sine');
-      else if (kind === 'warn') { play(600, 0, 0.15, 'triangle'); play(600, 0.2, 0.15, 'triangle'); }
-      else { play(300, 0, 0.25, 'square'); play(300, 0.35, 0.25, 'square'); play(300, 0.7, 0.25, 'square'); }
-      if (kind === 'danger' && navigator.vibrate) navigator.vibrate([300, 100, 300]);
+      const vol = ui.volume ?? 0.6;
+      const t0 = ac.currentTime + 0.01;
+      for (const [freq, start, dur] of s.notes) {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = s.wave; o.frequency.value = freq;
+        // envelope singkat agar tidak "klik" tapi tetap nyaring
+        g.gain.setValueAtTime(0.0001, t0 + start);
+        g.gain.exponentialRampToValueAtTime(vol * (s.wave === 'square' ? 0.35 : 0.6), t0 + start + 0.01);
+        g.gain.setValueAtTime(vol * (s.wave === 'square' ? 0.35 : 0.6), t0 + start + dur - 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + start + dur);
+        o.connect(g); g.connect(ac.destination);
+        o.start(t0 + start); o.stop(t0 + start + dur + 0.02);
+      }
     } catch (_) { /* tanpa suara */ }
   }
 
+  // Kilatan visual: bingkai scan + kotak kamera berubah warna, plus pesan singkat di atas video
+  let flashTimer;
+  function flash(kind, text) {
+    const card = $('#scanCard'); const color = kind === 'danger' ? 'danger' : kind === 'warn' ? 'warn' : 'ok';
+    card.classList.remove('flash-ok', 'flash-warn', 'flash-danger'); void card.offsetWidth; card.classList.add('flash-' + color);
+    const wrap = document.querySelector('.cam-wrap');
+    if (wrap) {
+      let m = wrap.querySelector('.cam-msg');
+      if (!m) { m = document.createElement('div'); m.className = 'cam-msg'; wrap.appendChild(m); }
+      m.className = 'cam-msg ' + color; m.textContent = text; m.hidden = false;
+      wrap.classList.remove('hit-ok', 'hit-warn', 'hit-danger'); void wrap.offsetWidth; wrap.classList.add('hit-' + color);
+    }
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => { const m = document.querySelector('.cam-msg'); if (m) m.hidden = true; }, kind === 'danger' ? 3500 : 1800);
+  }
+
+  /** type: ok | save | warn | danger. 'save' tampil hijau seperti ok, tapi bunyinya lebih panjang. */
   function showAlert(type, html) {
     const a = $('#alertBox');
-    a.className = 'alert ' + type; a.innerHTML = html; a.hidden = false;
+    a.className = 'alert ' + (type === 'save' ? 'ok' : type); a.innerHTML = html; a.hidden = false;
     beep(type);
+    const tmp = document.createElement('div'); tmp.innerHTML = html;
+    const txt = tmp.textContent.trim(); const cut = txt.search(/[.!]\s/);
+    flash(type, (cut > 0 ? txt.slice(0, cut + 1) : txt).slice(0, 90));
   }
   const hideAlert = () => { $('#alertBox').hidden = true; };
 
@@ -216,6 +267,9 @@
     $$('#platformToggle .pf').forEach((b) => b.classList.toggle('active', b.dataset.platform === ui.platform));
     if (ui.mode === 'retur' && returDraft && !returDraft.order) renderRetur();
   }
+  function renderSound() { $('#soundBtn').textContent = ui.sound ? '🔊 Suara' : '🔇 Bisu'; $('#soundBtn').classList.toggle('off', !ui.sound); }
+  $('#soundBtn').addEventListener('click', () => { ui.sound = !ui.sound; saveUi(); renderSound(); unlockAudio(); if (ui.sound) beep('ok'); });
+  renderSound();
   $$('.mode').forEach((b) => b.addEventListener('click', () => {
     ui.mode = b.dataset.mode; saveUi(); hideAlert(); returDraft = null; renderMode(); focusScan();
   }));
@@ -341,7 +395,7 @@
     save();
     pkg = { items: [], stack: [] }; savePkg();
     const after = stockMap();
-    showAlert('ok', `✅ Resi <span class="mono">${esc(resi)}</span> (${PLATFORMS[platform]}) tersimpan: ${sumQty(items)} pcs.<br>` +
+    showAlert('save', `✅ Resi <span class="mono">${esc(resi)}</span> (${PLATFORMS[platform]}) tersimpan: ${sumQty(items)} pcs.<br>` +
       `Sisa stok: ${items.map((i) => `${esc(i.sku)} = <b>${after[i.sku]}</b>`).join(', ')}`);
   }
 
@@ -432,7 +486,7 @@
     }
     save();
     returDraft = null;
-    showAlert('ok', `✅ Retur <span class="mono">${esc(d.resi)}</span> tersimpan (${cond === 'BAGUS' ? 'Bagus — stok bertambah' : 'Rusak — stok tidak berubah'}).`);
+    showAlert('save', `✅ Retur <span class="mono">${esc(d.resi)}</span> tersimpan (${cond === 'BAGUS' ? 'Bagus — stok bertambah' : 'Rusak — stok tidak berubah'}).`);
     render(); focusScan();
   }
 
@@ -651,6 +705,7 @@
   }
   $('#camBtn').addEventListener('click', async () => {
     if (!cam) return toast('Modul kamera gagal dimuat.');
+    unlockAudio();
     if (cam.isRunning()) return stopCam();
     $('#reader').hidden = false; $('#camBtn').textContent = '✖ Tutup';
     let last = '', lastAt = 0;
@@ -931,7 +986,14 @@
       '<tr><td colspan="8" class="muted">Belum ada riwayat.</td></tr>';
   }
 
+  $('#volInput').addEventListener('input', () => { ui.volume = +$('#volInput').value; saveUi(); });
+  $('#volInput').addEventListener('change', () => beep('ok'));
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-test-sound]'); if (!b) return;
+    unlockAudio(); const was = ui.sound; ui.sound = true; beep(b.dataset.testSound); ui.sound = was;
+  });
   function renderData() {
+    $('#volInput').value = ui.volume ?? 0.6;
     $('#rulesInput').value = db.rules.map((r) => `${r.prefix}=${r.platform}`).join('\n');
     $('#labelW').value = db.label.w; $('#labelH').value = db.label.h;
   }

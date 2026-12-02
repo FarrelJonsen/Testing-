@@ -14,7 +14,7 @@
 <body>
 <div id="app">
   <header class="topbar">
-    <h1>📦 Gudang SYR</h1>
+    <div class="title-row"><h1>📦 Gudang SYR</h1><button type="button" class="btn secondary sm" id="soundBtn">🔊 Suara</button></div>
     <nav class="tabs">
       <button class="tab active" data-tab="scan">Scan</button>
       <button class="tab" data-tab="trx">Transaksi</button>
@@ -215,6 +215,17 @@
           Resi yang tidak cocok aturan mana pun tidak ditebak. Catatan: kurir yang sama (mis. J&amp;T) bisa dipakai di kedua platform.</p>
         <textarea id="rulesInput" rows="6"></textarea>
         <button class="btn primary" id="saveRulesBtn">Simpan aturan</button>
+      </div>
+      <div class="card">
+        <h3>Suara konfirmasi scan</h3>
+        <div class="row wrap">
+          <div class="grow"><label for="volInput">Volume</label><input id="volInput" type="range" min="0.1" max="1" step="0.1"></div>
+          <button class="btn secondary" type="button" data-test-sound="ok">▶ Scan tas</button>
+          <button class="btn secondary" type="button" data-test-sound="save">▶ Tersimpan</button>
+          <button class="btn secondary" type="button" data-test-sound="warn">▶ Peringatan</button>
+          <button class="btn secondary" type="button" data-test-sound="danger">▶ Error</button>
+        </div>
+        <p class="muted">Jika tidak ada suara: naikkan volume media HP, matikan mode senyap (iPhone: tombol samping), lalu sentuh layar sekali.</p>
       </div>
       <div class="card">
         <h3>Ukuran label barcode (printer thermal)</h3>
