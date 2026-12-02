@@ -63,7 +63,7 @@
   if (!db.label) db.label = { w: 50, h: 30 };
   const save = () => writeJson(KEY, db);
 
-  const ui = Object.assign({ platform: 'SHOPEE', mode: 'keluar', sound: true, volume: 0.6 }, readJson(UI_KEY) || {});
+  const ui = Object.assign({ platform: 'SHOPEE', mode: 'keluar', sound: true, volume: 0.6, confirmBatal: false }, readJson(UI_KEY) || {});
   const saveUi = () => writeJson(UI_KEY, ui);
 
   // Paket aktif: { items:[{sku,qty}], stack:[sku,...] }
@@ -280,7 +280,7 @@
     $('#returPanel').hidden = keluar;
     $('#scanLabel').textContent = keluar ? 'Scan barcode tas (SKU) atau resi' : 'Scan resi paket retur';
     $('#scanHint').innerHTML = keluar
-      ? 'Langkah 1: scan barcode tas <b>SYR-…</b> (boleh beberapa). Langkah 2: scan <b>resi</b> untuk menutup paket.'
+      ? 'Pasangkan satu per satu: <b>scan tas</b> → <b>scan resi</b> (langsung tersimpan) → tas berikutnya → resinya, dst.'
       : 'Scan / ketik nomor resi paket yang dikembalikan pembeli.';
     renderPkg(); renderRetur();
   }
@@ -309,7 +309,7 @@
     busy = true;
     try {
       if (ui.mode === 'keluar') {
-        if (looksLikeSku(code)) addToPkg(resolveSku(code));
+        if (looksLikeSku(code)) await addToPkg(resolveSku(code));
         else await closePkg(code);
       } else if (looksLikeSku(code)) {
         showAlert('warn', 'Mode <b>Retur</b>: scan <b>nomor resi</b>, bukan barcode tas.');
@@ -322,7 +322,7 @@
   }
 
   // ---------- Paket aktif ----------
-  function addToPkg(sku) {
+  async function addToPkg(sku) {
     const p = product(sku);
     if (!p) {
       const valid = SKU_RE.test(sku);
@@ -331,12 +331,29 @@
           : '<br>Format SKU harus <span class="mono">SYR-MODEL-WARNA</span>.'));
       return;
     }
+    // Pairing 1 tas ↔ 1 resi: tas berikutnya sebelum resi biasanya berarti lupa scan resi.
+    if (pkg.items.length) {
+      beep('warn');
+      const r = await openModal({
+        title: '⚠ Tas sebelumnya belum dipasangkan resi',
+        html: `<div class="box">Paket aktif: ${itemsHtml(pkg.items)}</div>
+          Baru di-scan: <b>${esc(p.name)}</b> <span class="mono muted">${esc(sku)}</span><br><br>
+          Apakah tas ini <b>satu pesanan</b> (satu resi) dengan tas di atas?`,
+        buttons: [
+          { label: 'Batal scan ini', value: 'skip' },
+          { label: 'Ganti tas (buang yang lama)', value: 'replace', cls: 'warn' },
+          { label: 'Ya, 1 resi isi beberapa tas', value: 'merge', cls: 'primary' },
+        ],
+      });
+      if (!r.value || r.value === 'skip') return showAlert('warn', `Scan ${esc(sku)} diabaikan. Scan <b>resi</b> untuk paket aktif.`);
+      if (r.value === 'replace') pkg = { items: [], stack: [] };
+    }
     const it = pkg.items.find((i) => i.sku === sku);
     if (it) it.qty++; else pkg.items.push({ sku, qty: 1 });
     pkg.stack.push(sku); savePkg();
     const left = stockOf(sku) - pkg.items.find((i) => i.sku === sku).qty;
-    if (left < 0) showAlert('warn', `+1 ${esc(p.name)} — ⚠ stok tidak cukup (stok saat ini ${stockOf(sku)}).`);
-    else showAlert('ok', `+1 ${esc(p.name)} <span class="mono muted">${esc(sku)}</span>. Lanjut scan tas lain atau scan resi.`);
+    if (left < 0) showAlert('warn', `${esc(p.name)} — ⚠ stok tidak cukup (stok saat ini ${stockOf(sku)}). Sekarang scan resinya.`);
+    else showAlert('ok', `${esc(p.name)} <span class="mono muted">${esc(sku)}</span>. Sekarang scan resinya.`);
   }
 
   function undoLast() {
@@ -379,6 +396,7 @@
     }
     const s = stockMap();
     const short = pkg.items.filter((i) => s[i.sku] < i.qty);
+    if (ui.confirmBatal) {
     const r = await openModal({
       title: 'Sudah dicek tidak batal?',
       html: `<div class="box">Resi: <b class="mono">${esc(resi)}</b> ${pfBadge(platform)}<br><br>${itemsHtml(pkg.items)}<br>Total: <b>${sumQty(pkg.items)} pcs</b></div>
@@ -387,6 +405,7 @@
       buttons: [{ label: 'Belum, jangan simpan', value: false }, { label: '✔ Sudah dicek, simpan', value: true, cls: 'ok' }],
     });
     if (!r.value) return showAlert('warn', 'Belum disimpan. Paket aktif masih ada — scan resi lagi setelah dicek.');
+    }
 
     const at = nowIso();
     const items = pkg.items.map((i) => ({ ...i }));
@@ -395,8 +414,11 @@
     save();
     pkg = { items: [], stack: [] }; savePkg();
     const after = stockMap();
-    showAlert('save', `✅ Resi <span class="mono">${esc(resi)}</span> (${PLATFORMS[platform]}) tersimpan: ${sumQty(items)} pcs.<br>` +
-      `Sisa stok: ${items.map((i) => `${esc(i.sku)} = <b>${after[i.sku]}</b>`).join(', ')}`);
+    const pair = items.map((i) => `${esc(pname(i.sku))}${i.qty > 1 ? ' ×' + i.qty : ''}`).join(' + ');
+    showAlert(short.length ? 'warn' : 'save', `✅ ${esc(resi)} ↔ ${pair} tersimpan (${PLATFORMS[platform]}).<br>` +
+      `Sisa stok: ${items.map((i) => `${esc(i.sku)} = <b>${after[i.sku]}</b>`).join(', ')}` +
+      (short.length ? '<br>⚠ Stok jadi minus — cek stok fisik / tambah stok.' : '') +
+      `<br><button class="btn danger sm" data-act="batal" data-resi="${esc(resi)}">Ternyata batal? Tandai batal</button>`);
   }
 
   // ---------- Tandai batal ----------
@@ -669,7 +691,7 @@
     const b = e.target.closest('[data-act]'); if (!b || modal.contains(b)) return;
     const { act, sku, resi, kind } = b.dataset;
     switch (act) {
-      case 'tap-sku': if (ui.mode !== 'keluar') { ui.mode = 'keluar'; renderMode(); } addToPkg(sku); render(); focusScan(); break;
+      case 'tap-sku': if (ui.mode !== 'keluar') { ui.mode = 'keluar'; renderMode(); } await addToPkg(sku); render(); focusScan(); break;
       case 'new-product': await productForm(sku); break;
       case 'batal': await markBatal(resi); break;
       case 'retur-save': saveRetur(b.dataset.cond); break;
@@ -712,7 +734,9 @@
     try {
       const info = await cam.start($('#reader'), (text) => {
         const now = Date.now();
-        if (modalOpen || busy || (text === last && now - lastAt < 2500)) return;
+        if (modalOpen || busy) return;
+        // label yang sama masih di depan kamera → abaikan (jeda diperpanjang selama masih terlihat)
+        if (text === last && now - lastAt < 4000) { lastAt = now; return; }
         last = text; lastAt = now;
         handleScan(norm(text));
       });
@@ -911,7 +935,7 @@
         `<div class="pkg-total">Total ${n} pcs</div>`
       : '<div class="pkg-empty">Paket aktif kosong — scan barcode tas untuk mulai.</div>';
     const step = $('#pkgStep');
-    step.textContent = n ? 'Langkah 2: scan resi' : 'Langkah 1: scan tas';
+    step.textContent = n ? '2️⃣ Sekarang scan RESI' : '1️⃣ Scan TAS';
     step.className = 'step' + (n ? ' s2' : '');
     $('#pkgTitle').innerHTML = `Paket aktif ${pfBadge(ui.platform)}`;
     $('#undoItemBtn').disabled = !n; $('#clearPkgBtn').disabled = !n;
@@ -931,9 +955,10 @@
       stat('Total pcs keluar', t.reduce((n, o) => n + sumQty(o.items), 0)) +
       stat('Batal hari ini', db.orders.filter((o) => o.cancelledAt && dayKey(o.cancelledAt) === today).length) +
       stat('Retur hari ini', db.returns.filter((r) => dayKey(r.at) === today).length);
-    $('#recentList').innerHTML = db.orders.slice(0, 8).map((o) => `
-      <div class="item"><div><span class="mono"><b>${esc(o.resi)}</b></span> ${pfBadge(o.platform)}<br>
-        <span class="muted">${fmtDate(o.createdAt)} · ${o.items.map((i) => `${esc(i.sku)}×${i.qty}`).join(', ')}</span></div>
+    $('#recentList').innerHTML = db.orders.slice(0, 10).map((o) => `
+      <div class="item ${o.status}"><div class="pair"><span class="mono pair-resi"><b>${esc(o.resi)}</b></span><span class="pair-arrow">↔</span>
+        <span class="pair-items">${o.items.map((i) => `<b>${esc(pname(i.sku))}</b>${i.qty > 1 ? ' ×' + i.qty : ''} <span class="mono muted">${esc(i.sku)}</span>`).join('<br>')}</span>
+        <div class="muted pair-meta">${pfBadge(o.platform)} ${fmtDate(o.createdAt)}</div></div>
         <div class="actions"><span class="badge ${o.status}">${STATUS[o.status]}</span>${actionsHtml(o)}</div></div>`).join('') || '<p class="muted">Belum ada transaksi.</p>';
   }
 
@@ -992,7 +1017,9 @@
     const b = e.target.closest('[data-test-sound]'); if (!b) return;
     unlockAudio(); const was = ui.sound; ui.sound = true; beep(b.dataset.testSound); ui.sound = was;
   });
+  $('#confirmBatalChk').addEventListener('change', () => { ui.confirmBatal = $('#confirmBatalChk').checked; saveUi(); toast(ui.confirmBatal ? 'Pop-up cek batal: AKTIF' : 'Pop-up cek batal: MATI (langsung simpan)'); });
   function renderData() {
+    $('#confirmBatalChk').checked = !!ui.confirmBatal;
     $('#volInput').value = ui.volume ?? 0.6;
     $('#rulesInput').value = db.rules.map((r) => `${r.prefix}=${r.platform}`).join('\n');
     $('#labelW').value = db.label.w; $('#labelH').value = db.label.h;

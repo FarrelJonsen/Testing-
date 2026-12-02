@@ -84,7 +84,7 @@
       <h3>Hari ini</h3>
       <div class="stats" id="todayStats"></div>
 
-      <h3>Transaksi terakhir</h3>
+      <h3>Pasangan resi ↔ tas terakhir</h3>
       <div id="recentList" class="recent"></div>
     </section>
 
@@ -106,7 +106,7 @@
       <div class="stats" id="trxStats"></div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Tanggal</th><th>No. Resi</th><th>Platform</th><th>Isi Paket</th><th>Qty</th><th>Status</th><th>Aksi</th></tr></thead>
+          <thead><tr><th>Tanggal</th><th>No. Resi</th><th>Platform</th><th>Barang (tas)</th><th>Qty</th><th>Status</th><th>Aksi</th></tr></thead>
           <tbody id="trxTable"></tbody>
         </table>
       </div>
@@ -215,6 +215,12 @@
           Resi yang tidak cocok aturan mana pun tidak ditebak. Catatan: kurir yang sama (mis. J&amp;T) bisa dipakai di kedua platform.</p>
         <textarea id="rulesInput" rows="6"></textarea>
         <button class="btn primary" id="saveRulesBtn">Simpan aturan</button>
+      </div>
+      <div class="card">
+        <h3>Alur scan keluar</h3>
+        <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" id="confirmBatalChk">
+          Tampilkan pop-up "Sudah dicek tidak batal?" sebelum resi disimpan</label>
+        <p class="muted">Mati (default): scan tas → scan resi langsung tersimpan. Pesanan yang ternyata batal ditandai lewat tombol "Tandai batal".</p>
       </div>
       <div class="card">
         <h3>Suara konfirmasi scan</h3>

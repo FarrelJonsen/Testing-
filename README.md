@@ -33,14 +33,15 @@ Library eksternal satu-satunya: `@zxing/library` (cadangan pembaca barcode kamer
 
 ## Alur kerja
 
-### Scan keluar
+### Scan keluar (pairing tas ↔ resi)
 1. Pilih platform **TikTok / Shopee** (tombol besar di atas).
-2. Scan barcode tas (`SYR-…`) → masuk **paket aktif**. Scan lagi untuk tas lain / SKU sama (qty bertambah).
-   Tidak bisa scan? Buka *"Tap produk di sini"*.
-3. Scan **resi** → konfirmasi **"Sudah dicek tidak batal?"** → tersimpan, stok berkurang.
-   - Resi saat paket kosong → ditolak. Resi yang sudah pernah keluar → peringatan **scan ganda**.
-   - Resi terlihat milik platform lain → peringatan & pilih platform.
-4. Pesanan batal → **Tandai batal** (di Scan atau Transaksi) → stok kembali.
+2. Pasangkan satu per satu: **scan tas** (`SYR-…`) → **scan resi** → langsung tersimpan (bunyi) → tas berikutnya → resinya, dst.
+   Daftar "Pasangan resi ↔ tas" dan tab Transaksi menunjukkan resi mana berisi tas apa.
+3. Scan tas kedua sebelum resi → aplikasi bertanya: **gabung** (1 resi isi beberapa tas), **ganti** tas, atau **abaikan**.
+4. Resi saat paket kosong → ditolak. Resi yang sudah pernah keluar → peringatan **scan ganda**.
+   Resi terlihat milik platform lain → peringatan & pilih platform.
+5. Pesanan batal → **Tandai batal** (di pesan sukses, daftar pasangan, atau tab Transaksi) → stok kembali.
+   Pop-up "Sudah dicek tidak batal?" sebelum simpan bisa diaktifkan di tab **Data**.
 
 ### Scan retur
 Mode **Scan Retur** → scan resi → tampil platform, isi, tanggal kirim → pilih **Bagus** (masuk stok) atau **Rusak** (tidak masuk stok).
