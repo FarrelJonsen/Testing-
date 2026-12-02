@@ -169,3 +169,10 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .pair-meta{grid-column:1 / -1}
 .recent .item.BATAL .pair-resi,.recent .item.BATAL .pair-items{text-decoration:line-through;opacity:.6}
 .step{font-size:1rem;padding:6px 14px}
+
+/* Status sinkron */
+.sync-chip{border:0;border-radius:999px;padding:5px 10px;font-size:.8rem;font-weight:700;cursor:pointer;white-space:nowrap}
+.sync-chip.ok{background:#dcfce7;color:#14532d}
+.sync-chip.busy{background:#dbeafe;color:#1e3a8a}
+.sync-chip.pending{background:#fef3c7;color:#78350f}
+.sync-chip.error{background:#fee2e2;color:#7f1d1d}

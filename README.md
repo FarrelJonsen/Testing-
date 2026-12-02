@@ -11,6 +11,9 @@ Tanpa server & tanpa instalasi — buka `index.html` (atau lewat GitHub Pages: `
 | `index.html` | Tampilan: tab Scan, Transaksi, Produk & Stok, Riwayat Stok, Laporan, Data |
 | `assets/app.js` | Semua logika: data, scan keluar/retur, stok, laporan, modal, kamera |
 | `assets/barcode.js` | Generator barcode Code 128 (SVG) untuk label |
+| `assets/sync.js` | Sinkron Google Sheets: penggabungan data antar-perangkat + panggilan API |
+| `gas/Code.gs` | Kode server Google Apps Script (dipasang di Google Sheet Anda) |
+| `SETUP-GOOGLE-SHEETS.md` | Panduan pemasangan sinkron & pengaturan akses |
 | `assets/camera.js` | Pemindai kamera (resolusi penuh; detektor bawaan HP atau ZXing) |
 | `labels/SYRA_barcode_100x150_besar.pdf` | Lembar label 13 SKU, barcode besar (5 label per halaman 100×150 mm) |
 | `assets/style.css` | Gaya tampilan + tata letak cetak label |
@@ -56,6 +59,10 @@ Harian / bulanan, kolom TikTok – Shopee – Gabungan: paket & pcs keluar, bata
 
 ## Aturan tebak platform (default, bisa diubah di tab Data)
 `SPX=SHOPEE`, `JX/JP/JT/TT=TIKTOK`. Kurir yang sama bisa dipakai di dua platform, jadi ini hanya peringatan.
+
+## Sinkron Google Sheets & akses
+Data bisa disinkronkan ke Google Sheet milik Anda (lihat **SETUP-GOOGLE-SHEETS.md**). Akses dibatasi dengan **kunci akses per orang**
+di tab *Akses* pada Sheet; cabut kapan saja. Link aplikasi di GitHub Pages bisa dibuka siapa pun, tetapi tanpa kunci hanya berisi aplikasi kosong.
 
 ## Backup
 Tab **Data** → *Download Backup (JSON)* / *Restore*. Lakukan berkala.

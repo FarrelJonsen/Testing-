@@ -61,7 +61,8 @@
   let db = readJson(KEY);
   if (!isValidDb(db)) { db = seed(); writeJson(KEY, db); }
   if (!db.label) db.label = { w: 50, h: 30 };
-  const save = () => writeJson(KEY, db);
+  let changeSeq = 0;
+  const save = () => { const ok = writeJson(KEY, db); changeSeq++; if (window.__wmsSyncChanged) window.__wmsSyncChanged(); return ok; };
 
   const ui = Object.assign({ platform: 'SHOPEE', mode: 'keluar', sound: true, volume: 0.6, confirmBatal: false }, readJson(UI_KEY) || {});
   const saveUi = () => writeJson(UI_KEY, ui);
@@ -90,7 +91,8 @@
   const itemsHtml = (items) => items.map((i) => `${esc(pname(i.sku))} <span class="muted mono">${esc(i.sku)}</span> × <b>${i.qty}</b>`).join('<br>');
   const itemsText = (items) => items.map((i) => `${i.sku} x${i.qty}`).join('; ');
   let idSeq = 0;
-  const newId = () => Date.now().toString(36) + (idSeq++).toString(36);
+  const devTag = Math.random().toString(36).slice(2, 6);
+  const newId = () => Date.now().toString(36) + '-' + devTag + (idSeq++).toString(36);
 
   function stockMap(untilIso) {
     const m = {};
@@ -409,7 +411,7 @@
 
     const at = nowIso();
     const items = pkg.items.map((i) => ({ ...i }));
-    db.orders.unshift({ resi, platform, items, status: 'KELUAR', createdAt: at, cancelledAt: null, returnedAt: null });
+    db.orders.unshift({ resi, platform, items, status: 'KELUAR', createdAt: at, cancelledAt: null, returnedAt: null, updatedAt: at });
     for (const i of items) addLedger({ at, sku: i.sku, type: 'KELUAR', qty: -i.qty, platform, resi, note: '' });
     save();
     pkg = { items: [], stack: [] }; savePkg();
@@ -433,9 +435,11 @@
       buttons: [{ label: 'Tidak', value: false }, { label: 'Ya, tandai batal', value: true, cls: 'danger' }],
     });
     if (!r.value) return;
+    const cur = findOrder(resi);
+    if (!cur || cur.status !== 'KELUAR') return toast(`Resi ${resi} sudah berubah status (${cur ? STATUS[cur.status] : 'tidak ada'}).`);
     const at = nowIso(), note = mval('note').trim();
-    o.status = 'BATAL'; o.cancelledAt = at; o.cancelNote = note;
-    for (const i of o.items) addLedger({ at, sku: i.sku, type: 'BATAL', qty: i.qty, platform: o.platform, resi, note });
+    cur.status = 'BATAL'; cur.cancelledAt = at; cur.cancelNote = note; cur.updatedAt = at;
+    for (const i of cur.items) addLedger({ at, sku: i.sku, type: 'BATAL', qty: i.qty, platform: cur.platform, resi, note });
     save(); toast(`${resi} ditandai batal, stok dikembalikan`); render();
   }
 
@@ -496,12 +500,16 @@
   function saveRetur(cond) {
     const d = returDraft; if (!d) return;
     if (findReturn(d.resi)) return showAlert('danger', 'Resi ini sudah diretur.');
+    if (d.order) {
+      d.order = findOrder(d.resi);
+      if (!d.order || d.order.status === 'BATAL') { returDraft = null; render(); return showAlert('warn', 'Status resi ini berubah (batal / tidak ada). Scan ulang.'); }
+    }
     const items = d.order ? d.order.items.map((i) => ({ ...i })) : d.items;
     if (!items.length) return showAlert('warn', 'Tambahkan minimal satu produk untuk retur manual.');
     const platform = d.order ? d.order.platform : ui.platform;
     const at = nowIso(), note = ($('#returNote')?.value || '').trim();
     db.returns.unshift({ resi: d.resi, at, platform, items, condition: cond, verified: !!d.order, note });
-    if (d.order) { d.order.status = 'RETUR'; d.order.returnedAt = at; }
+    if (d.order) { d.order.status = 'RETUR'; d.order.returnedAt = at; d.order.updatedAt = at; }
     for (const i of items) {
       addLedger({ at, sku: i.sku, type: cond === 'BAGUS' ? 'RETUR_BAGUS' : 'RETUR_RUSAK', qty: cond === 'BAGUS' ? i.qty : 0, platform, resi: d.resi,
         note: (cond === 'RUSAK' ? `Rusak ${i.qty} pcs, tidak masuk stok. ` : '') + (d.order ? '' : '[tidak terverifikasi] ') + note });
@@ -580,7 +588,7 @@
     // isi otomatis (dipasang setelah openModal merender form, lihat hook di bawah)
     if (!r.value) return;
     const sku = mval('sku');
-    db.products.push({ sku, model: mval('model'), color: mval('color'), name: mval('name').trim(), minStock: parseInt(mval('min'), 10) || 0 });
+    db.products.push({ sku, model: mval('model'), color: mval('color'), name: mval('name').trim(), minStock: parseInt(mval('min'), 10) || 0, updatedAt: nowIso() });
     save(); render();
     showAlert('ok', `✅ Produk <span class="mono">${esc(sku)}</span> ditambahkan. Stok awal 0 — gunakan <b>Tambah stok</b>.`);
     toast(`Produk ${sku} ditambahkan`);
@@ -609,7 +617,8 @@
       validate: () => (!mval('name').trim() ? 'Nama wajib diisi.' : !(+mval('min') >= 0) ? 'Stok minimum tidak valid.' : null),
     });
     if (!r.value) return;
-    p.name = mval('name').trim(); p.minStock = parseInt(mval('min'), 10) || 0; save(); render(); toast('Produk diperbarui');
+    const cur = product(sku); if (!cur) return;
+    cur.name = mval('name').trim(); cur.minStock = parseInt(mval('min'), 10) || 0; cur.updatedAt = nowIso(); save(); render(); toast('Produk diperbarui');
   }
 
   async function deleteProduct(sku) {
@@ -617,6 +626,7 @@
     if (used) return openModal({ title: 'Tidak bisa dihapus', html: `<b class="mono">${esc(sku)}</b> sudah punya riwayat stok / transaksi. Hapus akan merusak laporan.`, buttons: [{ label: 'OK', value: true, cls: 'primary' }] });
     const r = await openModal({ title: `Hapus ${esc(sku)}?`, html: `${esc(pname(sku))} akan dihapus dari master produk.`, buttons: [{ label: 'Batal', value: false }, { label: 'Hapus', value: true, cls: 'danger' }] });
     if (!r.value) return;
+    db.deleted = db.deleted || { products: {} }; db.deleted.products = db.deleted.products || {}; db.deleted.products[sku] = nowIso();
     db.products = db.products.filter((p) => p.sku !== sku); pkg.items = pkg.items.filter((i) => i.sku !== sku); pkg.stack = pkg.stack.filter((s) => s !== sku);
     save(); savePkg(); render(); toast(`${sku} dihapus`);
   }
@@ -890,6 +900,7 @@
     db = d; if (!db.label) db.label = { w: 50, h: 30 }; save(); render(); toast('Backup dipulihkan');
   });
   $('#resetBtn').addEventListener('click', async () => {
+    if (syncCfg.url) return openModal({ title: 'Sinkron masih aktif', html: 'Reset hanya menghapus data di perangkat ini, lalu data akan kembali dari Google Sheet saat sinkron.<br><br>Untuk benar-benar mengosongkan: hapus isi tab-tab di Google Sheet, atau <b>Putuskan</b> sinkron dulu.', buttons: [{ label: 'OK', value: true, cls: 'primary' }] });
     const r = await openModal({ title: 'Reset ke data awal?', html: 'SEMUA transaksi, retur, riwayat stok, dan produk tambahan akan dihapus. Master kembali ke 13 SKU awal dengan stok 0.<br><br>Ketik <b>RESET</b> untuk konfirmasi:<input name="confirm">',
       buttons: [{ label: 'Batal', value: false }, { label: 'Reset', value: true, cls: 'danger', submit: true }],
       validate: () => (mval('confirm').trim().toUpperCase() === 'RESET' ? null : 'Ketik RESET untuk konfirmasi.') });
@@ -907,13 +918,133 @@
       if (m) rules.push({ prefix: m[1], platform: m[2] }); else bad.push(t);
     }
     if (bad.length) return toast('Baris tidak valid: ' + bad.join(', '));
-    db.rules = rules; save(); renderData(); toast(`${rules.length} aturan disimpan`);
+    db.rules = rules; db.settingsAt = nowIso(); save(); renderData(); toast(`${rules.length} aturan disimpan`);
   });
   $('#saveLabelBtn').addEventListener('click', () => {
     const w = +$('#labelW').value, h = +$('#labelH').value;
     if (!(w >= 20 && w <= 120 && h >= 15 && h <= 100)) return toast('Ukuran label tidak valid');
-    db.label = { w, h }; save(); toast('Ukuran label disimpan');
+    db.label = { w, h }; db.settingsAt = nowIso(); save(); toast('Ukuran label disimpan');
   });
+
+  // =====================================================================
+  // Sinkron Google Sheets
+  // =====================================================================
+  const SYNC_KEY = 'wms-syr-sync';
+  let syncCfg = Object.assign({ url: '', key: '', name: '', lastSync: null }, readJson(SYNC_KEY) || {});
+  const saveSyncCfg = () => writeJson(SYNC_KEY, syncCfg);
+  let syncing = false, syncAgain = false, syncTimer = null, syncState = 'idle', syncMsg = '', syncedSeq = -1;
+
+  function setSync(state, msg) {
+    syncState = state; syncMsg = msg || '';
+    const el = $('#syncChip');
+    if (!syncCfg.url) { el.hidden = true; return; }
+    el.hidden = false;
+    const pending = changeSeq !== syncedSeq;
+    const t = syncCfg.lastSync ? new Date(syncCfg.lastSync).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-';
+    const map = {
+      busy: ['⏳ Sinkron…', 'busy'],
+      ok: [pending ? '● Belum tersinkron' : `☁ ${t}`, pending ? 'pending' : 'ok'],
+      offline: ['⚠ Offline', 'pending'],
+      error: ['⚠ Gagal sinkron', 'error'],
+      idle: [pending ? '● Belum tersinkron' : `☁ ${t}`, pending ? 'pending' : 'ok'],
+    };
+    const [txt, cls] = map[state] || map.idle;
+    el.textContent = txt; el.className = 'sync-chip ' + cls;
+    el.title = syncMsg || (syncCfg.lastSync ? 'Terakhir sinkron ' + fmtDate(syncCfg.lastSync) : '');
+    if (activeTab === 'data') renderSyncInfo();
+  }
+  function renderSyncInfo() {
+    const box = $('#syncInfo'); if (!box) return;
+    $('#syncUrl').value = $('#syncUrl').value || syncCfg.url;
+    if (!syncCfg.url) { box.innerHTML = 'Belum terhubung. Data hanya tersimpan di perangkat ini.'; return; }
+    box.innerHTML = `Terhubung sebagai <b>${esc(syncCfg.name || '-')}</b>. ` +
+      `Terakhir sinkron: <b>${syncCfg.lastSync ? fmtDate(syncCfg.lastSync) : 'belum'}</b>.` +
+      (changeSeq !== syncedSeq ? ' <b>Ada perubahan yang belum terkirim.</b>' : '') +
+      (syncState === 'error' || syncState === 'offline' ? `<br><span class="minus">${esc(syncMsg)}</span>` : '');
+  }
+
+  function scheduleSync(delay) {
+    if (!syncCfg.url) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => doSync(), delay ?? 2500);
+  }
+  window.__wmsSyncChanged = () => { if (syncCfg.url) { setSync(syncing ? 'busy' : 'idle'); scheduleSync(); } };
+
+  async function doSync() {
+    if (!syncCfg.url || !syncCfg.key || !window.WmsSync) return false;
+    if (syncing) { syncAgain = true; return false; }
+    if (navigator.onLine === false) { setSync('offline', 'Tidak ada internet. Data aman di perangkat dan akan dikirim saat online.'); return false; }
+    syncing = true; setSync('busy');
+    const W = window.WmsSync;
+    let ok = false;
+    try {
+      for (let attempt = 0; attempt < 4 && !ok; attempt++) {
+        const mark = changeSeq;
+        const pull = await W.call(syncCfg.url, syncCfg.key, 'pull');
+        const remote = W.canon(pull.data);
+        const m = W.merge(db, remote);
+        if (!W.same(m.db, remote)) {
+          const res = await W.call(syncCfg.url, syncCfg.key, 'push', { baseVersion: pull.version, data: m.db });
+          if (res.conflict) continue; // perangkat lain baru menulis → ambil ulang & gabung lagi
+        }
+        // terapkan; jika ada scan baru selama sinkron, gabungkan juga lalu sinkron lagi
+        if (changeSeq !== mark) { db = W.merge(db, m.db).db; syncAgain = true; } else { db = m.db; syncedSeq = changeSeq; }
+        writeJson(KEY, db);
+        syncCfg.name = pull.name || syncCfg.name; syncCfg.lastSync = nowIso(); saveSyncCfg();
+        if (m.conflicts.length) showAlert('warn', `⚠ Resi ${m.conflicts.map(esc).join(', ')} di-scan keluar di 2 perangkat. Yang dipakai: scan pertama (stok tidak dipotong dua kali).`);
+        ok = true;
+      }
+      if (!ok) throw new Error('Data sedang ramai diubah perangkat lain, coba lagi.');
+      setSync('ok'); render();
+    } catch (e) {
+      setSync(navigator.onLine === false ? 'offline' : 'error', e.message);
+    } finally {
+      syncing = false;
+      if (syncAgain) { syncAgain = false; scheduleSync(1500); }
+    }
+    return ok;
+  }
+
+  $('#syncChip').addEventListener('click', () => { $('.tab[data-tab=data]').click(); doSync(); });
+  $('#syncConnect').addEventListener('click', async () => {
+    const url = $('#syncUrl').value.trim(), key = $('#syncKey').value.trim();
+    if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url)) return toast('URL harus URL Web App Apps Script (https://script.google.com/macros/s/…/exec)');
+    if (key.length < 12) return toast('Kunci akses terlalu pendek');
+    $('#syncConnect').disabled = true;
+    try {
+      const r = await window.WmsSync.call(url, key, 'ping');
+      if (r.app !== 'gudang-syr') throw new Error('URL ini bukan API Gudang SYR.');
+      syncCfg = { url, key, name: r.name, lastSync: null }; saveSyncCfg();
+      $('#syncKey').value = '';
+      toast(`Terhubung sebagai ${r.name}. Menyinkronkan…`);
+      const ok = await doSync();
+      if (ok) showAlert('save', `☁ Tersambung ke Google Sheets sebagai <b>${esc(r.name)}</b>. Data perangkat ini sudah digabung dengan Sheet.`);
+    } catch (e) {
+      openModal({ title: 'Gagal terhubung', html: esc(e.message), buttons: [{ label: 'OK', value: true, cls: 'primary' }] });
+    } finally { $('#syncConnect').disabled = false; renderSyncInfo(); }
+  });
+  $('#syncNow').addEventListener('click', async () => {
+    if (!syncCfg.url) return toast('Belum terhubung');
+    const ok = await doSync(); toast(ok ? 'Sinkron selesai' : 'Sinkron gagal: ' + syncMsg);
+  });
+  $('#syncDisconnect').addEventListener('click', async () => {
+    if (!syncCfg.url) return;
+    const r = await openModal({ title: 'Putuskan sinkron?', html: 'Perangkat ini berhenti sinkron. Data di perangkat dan di Google Sheet <b>tidak dihapus</b>.' + (changeSeq !== syncedSeq ? '<br><br><b class="minus">Ada perubahan yang belum terkirim ke Sheet!</b>' : ''),
+      buttons: [{ label: 'Batal', value: false }, { label: 'Putuskan', value: true, cls: 'danger' }] });
+    if (!r.value) return;
+    syncCfg = { url: '', key: '', name: '', lastSync: null }; saveSyncCfg(); $('#syncUrl').value = ''; setSync('idle'); renderSyncInfo();
+  });
+  $('#copyGasBtn').addEventListener('click', async () => {
+    try {
+      const code = await (await fetch('gas/Code.gs', { cache: 'no-store' })).text();
+      await navigator.clipboard.writeText(code);
+      toast('Kode Apps Script disalin. Tempel di editor Apps Script.');
+    } catch (e) { window.open('gas/Code.gs', '_blank'); }
+  });
+  window.addEventListener('online', () => doSync());
+  window.addEventListener('offline', () => setSync('offline', 'Tidak ada internet.'));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') doSync(); });
+  setInterval(() => { if (document.visibilityState === 'visible' && !modalOpen) doSync(); }, 60000);
 
   // =====================================================================
   // Render
@@ -1019,6 +1150,7 @@
   });
   $('#confirmBatalChk').addEventListener('change', () => { ui.confirmBatal = $('#confirmBatalChk').checked; saveUi(); toast(ui.confirmBatal ? 'Pop-up cek batal: AKTIF' : 'Pop-up cek batal: MATI (langsung simpan)'); });
   function renderData() {
+    renderSyncInfo();
     $('#confirmBatalChk').checked = !!ui.confirmBatal;
     $('#volInput').value = ui.volume ?? 0.6;
     $('#rulesInput').value = db.rules.map((r) => `${r.prefix}=${r.platform}`).join('\n');
@@ -1036,5 +1168,7 @@
 
   renderMode();
   render();
+  setSync('idle');
+  if (syncCfg.url) doSync();
   focusScan();
 })();

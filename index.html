@@ -9,12 +9,13 @@
   <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js" defer></script>
   <script src="assets/camera.js" defer></script>
   <script src="assets/barcode.js" defer></script>
+  <script src="assets/sync.js" defer></script>
   <script src="assets/app.js" defer></script>
 </head>
 <body>
 <div id="app">
   <header class="topbar">
-    <div class="title-row"><h1>📦 Gudang SYR</h1><button type="button" class="btn secondary sm" id="soundBtn">🔊 Suara</button></div>
+    <div class="title-row"><h1>📦 Gudang SYR</h1><div class="row"><button type="button" class="sync-chip" id="syncChip" hidden></button><button type="button" class="btn secondary sm" id="soundBtn">🔊 Suara</button></div></div>
     <nav class="tabs">
       <button class="tab active" data-tab="scan">Scan</button>
       <button class="tab" data-tab="trx">Transaksi</button>
@@ -198,6 +199,23 @@
 
     <!-- ================= DATA ================= -->
     <section id="tab-data" class="panel">
+      <div class="card">
+        <h3>☁ Sinkron Google Sheets</h3>
+        <p class="muted">Data otomatis dikirim &amp; digabung dengan Google Sheet milik Anda (aman walau HP hilang, bisa dipakai beberapa perangkat).
+          Hanya orang yang punya <b>kunci akses</b> yang bisa membaca/mengubah data. Panduan pemasangan:
+          <a href="https://github.com/FarrelJonsen/Testing-/blob/claude/warehouse-management-scan-resi-aus3by/SETUP-GOOGLE-SHEETS.md" target="_blank" rel="noopener">SETUP-GOOGLE-SHEETS.md</a></p>
+        <button type="button" class="btn secondary sm" id="copyGasBtn">📋 Salin kode Apps Script</button>
+        <label for="syncUrl">URL Web App</label>
+        <input id="syncUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" inputmode="url">
+        <label for="syncKey">Kunci akses</label>
+        <input id="syncKey" type="password" placeholder="dari tab &quot;Akses&quot; di Google Sheet" autocomplete="off">
+        <div class="row wrap" style="margin-top:10px">
+          <button type="button" class="btn primary" id="syncConnect">Hubungkan</button>
+          <button type="button" class="btn secondary" id="syncNow">⟳ Sinkron sekarang</button>
+          <button type="button" class="btn danger" id="syncDisconnect">Putuskan</button>
+        </div>
+        <p class="muted" id="syncInfo"></p>
+      </div>
       <div class="card">
         <h3>Backup &amp; Restore</h3>
         <p class="muted">Data tersimpan di browser perangkat ini. Lakukan backup berkala.</p>
