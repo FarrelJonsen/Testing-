@@ -44,6 +44,7 @@ Library eksternal satu-satunya: `@zxing/library` (cadangan pembaca barcode kamer
 4. Resi saat paket kosong → ditolak. Resi yang sudah pernah keluar → peringatan **scan ganda**.
    Resi terlihat milik platform lain → peringatan & pilih platform.
 5. Pesanan batal → **Tandai batal** (di pesan sukses, daftar pasangan, atau tab Transaksi) → stok kembali.
+   Salah pencet batal? Tab **Transaksi** → **↶ Urungkan batal** → status kembali *Keluar* dan stok dikurangi lagi.
    Pop-up "Sudah dicek tidak batal?" sebelum simpan bisa diaktifkan di tab **Data**.
 
 ### Scan retur

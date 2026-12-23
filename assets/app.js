@@ -443,6 +443,26 @@
     save(); toast(`${resi} ditandai batal, stok dikembalikan`); render();
   }
 
+  // ---------- Urungkan batal (salah pencet) ----------
+  async function undoBatal(resi) {
+    const o = findOrder(resi);
+    if (!o) return;
+    if (o.status !== 'BATAL') return toast(`Resi ${resi} berstatus ${STATUS[o.status]}, bukan Batal.`);
+    const r = await openModal({
+      title: `Urungkan batal ${esc(resi)}?`,
+      html: `<div class="box">${pfBadge(o.platform)} · keluar ${fmtDate(o.createdAt)} · dibatalkan ${fmtDate(o.cancelledAt)}<br>${itemsHtml(o.items)}</div>
+        Status kembali menjadi <b>Keluar</b> dan stok yang tadi dikembalikan akan <b>dikurangi lagi</b>.`,
+      buttons: [{ label: 'Tidak', value: false }, { label: 'Ya, kembalikan ke Keluar', value: true, cls: 'primary' }],
+    });
+    if (!r.value) return;
+    const cur = findOrder(resi);
+    if (!cur || cur.status !== 'BATAL') return toast(`Resi ${resi} sudah berubah status (${cur ? STATUS[cur.status] : 'tidak ada'}).`);
+    const was = cur.cancelledAt;
+    db.ledger = db.ledger.filter((e) => !(e.type === 'BATAL' && e.resi === resi && e.at === was));
+    cur.status = 'KELUAR'; cur.cancelledAt = ''; cur.cancelNote = ''; cur.updatedAt = nowIso();
+    save(); toast(`${resi} kembali berstatus Keluar, stok dikurangi lagi`); render();
+  }
+
   // =====================================================================
   // Retur
   // =====================================================================
@@ -704,6 +724,7 @@
       case 'tap-sku': if (ui.mode !== 'keluar') { ui.mode = 'keluar'; renderMode(); } await addToPkg(sku); render(); focusScan(); break;
       case 'new-product': await productForm(sku); break;
       case 'batal': await markBatal(resi); break;
+      case 'unbatal': await undoBatal(resi); break;
       case 'retur-save': saveRetur(b.dataset.cond); break;
       case 'retur-cancel': returDraft = null; hideAlert(); renderRetur(); focusScan(); break;
       case 'rm-add': {
@@ -1056,7 +1077,9 @@
       l.map((p) => `<span class="mono">${esc(p.sku)}</span> ${esc(p.name)}: <b>${p.stock}</b> (min ${p.minStock})`).join('<br>') + '</details>';
   }
   function actionsHtml(o) {
-    return o.status === 'KELUAR' ? `<button class="btn danger sm" data-act="batal" data-resi="${esc(o.resi)}">Tandai batal</button>` : '';
+    if (o.status === 'KELUAR') return `<button class="btn danger sm" data-act="batal" data-resi="${esc(o.resi)}">Tandai batal</button>`;
+    if (o.status === 'BATAL') return `<button class="btn secondary sm" data-act="unbatal" data-resi="${esc(o.resi)}">↶ Urungkan batal</button>`;
+    return '';
   }
 
   function renderPkg() {
